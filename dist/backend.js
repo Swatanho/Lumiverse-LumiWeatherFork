@@ -21,19 +21,19 @@ function parseHourFromTimeString(timeValue) {
   const normalizedTime = timeValue.trim();
   const time12 = normalizedTime.match(/^(\d{1,2}):(\d{2})(?:\s*:\s*(\d{2}))?\s*([AP]M)$/i);
   if (time12) {
-    let hours2 = Number.parseInt(time12[1], 10);
-    if (hours2 < 1 || hours2 > 12)
+    let hours = Number.parseInt(time12[1], 10);
+    if (hours < 1 || hours > 12)
       return null;
-    const minutes2 = Number.parseInt(time12[2], 10);
-    const seconds2 = time12[3] ? Number.parseInt(time12[3], 10) : 0;
-    if (minutes2 > 59 || seconds2 > 59)
+    const minutes = Number.parseInt(time12[2], 10);
+    const seconds = time12[3] ? Number.parseInt(time12[3], 10) : 0;
+    if (minutes > 59 || seconds > 59)
       return null;
     const meridiem = time12[4].toUpperCase();
-    if (meridiem === "PM" && hours2 < 12)
-      hours2 += 12;
-    if (meridiem === "AM" && hours2 === 12)
-      hours2 = 0;
-    return hours2;
+    if (meridiem === "PM" && hours < 12)
+      hours += 12;
+    if (meridiem === "AM" && hours === 12)
+      hours = 0;
+    return hours;
   }
   const time24 = normalizedTime.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
   if (!time24)
@@ -212,14 +212,14 @@ function resolveSolarArc(dateValue, timeValue, latitude = DEFAULT_LATITUDE) {
   const nightProgress = ((hourDecimal - 18) % 24 + 24) % 24 / 12;
   const moonSkyPos = computeSkyArcPosition(Math.min(1, Math.max(0, nightProgress)), 0.78);
   if (polar === "day" || polar === "night") {
-    const sunSkyPos2 = computeSkyArcPosition(hourFraction, polar === "day" ? 0.32 : 0.05);
+    const sunSkyPos = computeSkyArcPosition(hourFraction, polar === "day" ? 0.32 : 0.05);
     return {
       phase: polar,
       sunAltitude,
       season,
       sunriseHour: null,
       sunsetHour: null,
-      sunSkyPos: sunSkyPos2,
+      sunSkyPos,
       moonSkyPos,
       polar
     };
@@ -362,6 +362,7 @@ var WEATHER_LOCATION_MEMORY_VAR = "lumi_weather_location_memory_v1";
 var WEATHER_CUSTOM_TRACK_VAR = "lumi_weather_custom_track_v1";
 var WEATHER_CONDITIONS = ["clear", "cloudy", "rain", "storm", "snow", "fog"];
 var WEATHER_LAYERS = ["back", "front", "both"];
+var WEATHER_PERFORMANCE_PRESETS = ["high", "balanced", "performance", "eco"];
 var WEATHER_PALETTES = ["dawn", "day", "dusk", "night", "storm", "mist", "snow"];
 var WEATHER_EXPOSURES = [
   "outdoor",
@@ -433,6 +434,8 @@ var DEFAULT_PREFS = {
   effectsEnabled: true,
   lightningFlashEnabled: true,
   layerMode: "both",
+  performancePreset: "balanced",
+  fpsCap: "auto",
   intensity: 1,
   reducedMotion: "system",
   temperatureUnit: "fahrenheit",
@@ -850,10 +853,15 @@ function normalizePrefs(input) {
     y: clamp(parseNumeric(source.widgetPosition.y) ?? 96, 0, 5000)
   } : null;
   const layerMode = typeof source.layerMode === "string" && WEATHER_LAYERS.includes(source.layerMode) ? source.layerMode : DEFAULT_PREFS.layerMode;
+  const performancePreset = typeof source.performancePreset === "string" && WEATHER_PERFORMANCE_PRESETS.includes(source.performancePreset) ? source.performancePreset : DEFAULT_PREFS.performancePreset ?? "balanced";
+  const rawFpsCap = source.fpsCap === "auto" ? "auto" : parseNumeric(source.fpsCap);
+  const fpsCap = rawFpsCap === "auto" || rawFpsCap === 60 || rawFpsCap === 30 || rawFpsCap === 20 || rawFpsCap === 15 ? rawFpsCap : DEFAULT_PREFS.fpsCap ?? "auto";
   return {
     effectsEnabled: typeof source.effectsEnabled === "boolean" ? source.effectsEnabled : DEFAULT_PREFS.effectsEnabled,
     lightningFlashEnabled: typeof source.lightningFlashEnabled === "boolean" ? source.lightningFlashEnabled : DEFAULT_PREFS.lightningFlashEnabled,
     layerMode,
+    performancePreset,
+    fpsCap,
     intensity: clamp(parseNumeric(source.intensity) ?? DEFAULT_PREFS.intensity, 0.25, 1.5),
     reducedMotion: normalizeReducedMotion(source.reducedMotion, DEFAULT_PREFS.reducedMotion),
     temperatureUnit: normalizeTemperatureUnit(source.temperatureUnit, DEFAULT_PREFS.temperatureUnit),
@@ -1142,8 +1150,8 @@ function rebuildStoryWeatherState(messages, fallbackUpdatedAt = Date.now()) {
       continue;
     const fromMetadata = extractMessageWeatherMetadata(message);
     if (fromMetadata) {
-      const updatedAt2 = resolveMessageTimestamp(message) ?? (fromMetadata.updatedAt > 0 ? fromMetadata.updatedAt : fallbackUpdatedAt);
-      state = { ...fromMetadata, updatedAt: updatedAt2, source: "story" };
+      const updatedAt = resolveMessageTimestamp(message) ?? (fromMetadata.updatedAt > 0 ? fromMetadata.updatedAt : fallbackUpdatedAt);
+      state = { ...fromMetadata, updatedAt, source: "story" };
       continue;
     }
     if (typeof message.content !== "string")
@@ -3727,9 +3735,9 @@ spindle.onFrontendMessage(async (raw, userId) => {
             }
           }
           if (history) {
-            const effective2 = await reconcileStoryWeatherState(userId, chatId, false, history);
-            await publishWeatherState(chatId, effective2, undefined, userId);
-            send(userId, effective2 ? { type: "weather_state", chatId, state: effective2 } : { type: "active_chat_state", chatId, state: null });
+            const effective = await reconcileStoryWeatherState(userId, chatId, false, history);
+            await publishWeatherState(chatId, effective, undefined, userId);
+            send(userId, effective ? { type: "weather_state", chatId, state: effective } : { type: "active_chat_state", chatId, state: null });
             return;
           }
           const previousStory = await loadStoryWeatherState(chatId);
